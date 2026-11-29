@@ -156,18 +156,27 @@ function render(){
     if (q && !(it.title+' '+it.summary+' '+it.src).toLowerCase().includes(q)) return false;
     return true;
   });
-  const ddlRank = it => !it.ddl ? 1 : (it.ddl < NOW ? 2 : 0);
+  const ddlState = it => !it.ddl ? 1 : (it.ddl < NOW ? 2 : 0);
   items.sort((a, b) => {
+    const sa = ddlState(a), sb = ddlState(b);
+    if (sa !== sb) return sa - sb;
+    if (sa === 0) { // 未截止：临近优先 -> 相关 -> 最新
+      if (a.ddl !== b.ddl) return a.ddl - b.ddl;
+      if ((b.rel || 0) !== (a.rel || 0)) return (b.rel || 0) - (a.rel || 0);
+      return b.ts - a.ts;
+    }
+    if (sa === 2) { // 已截止沉底：最近截止在前 -> 最新
+      if (a.ddl !== b.ddl) return b.ddl - a.ddl;
+      return b.ts - a.ts;
+    }
+    // 无 ddl：相关 -> 最新
     if ((b.rel || 0) !== (a.rel || 0)) return (b.rel || 0) - (a.rel || 0);
-    const da = ddlRank(a), db = ddlRank(b);
-    if (da !== db) return da - db;
-    if (da === 0) return a.ddl - b.ddl;
-    if (da === 2) return b.ddl - a.ddl;
     return b.ts - a.ts;
   });
   document.getElementById('empty').hidden = items.length>0;
+  const NONOP = /结果公告|废标|中标|成交|采购结果|结果公示|遴选结果|开标|流标|录取名单/;
   document.getElementById('list').innerHTML = items.map(it => {
-    const rel = (it.rel > 0);
+    const rel = it.cat === 'college' && (it.rel || 0) > 0 && !NONOP.test(it.title);
     const ddl = ddlInfo(it.ddl);
     const topics = it.rtopics || [];
     return `
@@ -184,7 +193,7 @@ function render(){
         </div>
         <h3 class="t"><a href="${esc(it.url)}" target="_blank" rel="noopener">${esc(it.title)}</a></h3>
         ${it.summary ? `<p class="sm">${esc(it.summary)}</p>` : ''}
-        ${topics.length ? `<div class="reltopics">${topics.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+        ${rel && topics.length ? `<div class="reltopics">${topics.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
         ${(it.tags&&it.tags.length) ? `<div class="tags">${it.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
       </div>
     </article>`;

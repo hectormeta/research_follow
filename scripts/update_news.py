@@ -539,7 +539,22 @@ def main():
             print(f"  {feed['id']:14s} ERROR {e}")
 
     items = list(by_key.values())
-    items.sort(key=lambda p: (-(p.get('rel') or 0), -p['ts']))
+
+    # 排序：截止时间优先，再看相关性。
+    #   0 未截止 ddl：剩余天数近者优先 -> 相关度降序 -> 最新
+    #   1 无 ddl：相关度降序 -> 最新
+    #   2 已截止：沉底，最近截止在前 -> 最新
+    def _sort_key(p):
+        ddl = p.get('ddl')
+        rel = -(p.get('rel') or 0)
+        ts = -p['ts']
+        if ddl is None:
+            return (1, 0, 0, rel, ts)
+        if ddl >= NOW_MS:
+            return (0, ddl, rel, ts, 0)
+        return (2, -ddl, ts, 0, 0)
+
+    items.sort(key=_sort_key)
     # per-category cap
     capped = []
     seen_cat = {}
