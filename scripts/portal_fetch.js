@@ -110,7 +110,7 @@ async function fetchBody(detailPage, wrapped) {
       .map(p => (p.innerText || '').trim())
       .filter(t => t && !/浏览次数|发布时间|来源：/.test(t))
       .join(' ')
-      .slice(0, 600);
+      .slice(0, 1600);
   }).catch(() => '');
 }
 
@@ -183,12 +183,17 @@ async function main() {
     }
     if (cards.length === 0) process.exit(4);
 
-    // 详情正文：仅近期前 N 条；复用独立 detail 页面
+    // 详情正文：优先抓机会/申报类卡片，再补足最新前 N 条；复用独立 detail 页面
     let withBody = 0;
     if (detailLimit > 0) {
       const detail = await ctx.newPage();
-      const subset = cards.slice(0, detailLimit);
-      for (const item of subset) {
+      const OPP = /申报|申请|指南|征集|招募|招聘|博士后|博后|孔雀|人才计划|英才|专项|基金|课题|资助|grant|fellowship|scholarship|call|position/i;
+      const scored = [...cards]
+        .map((c, i) => ({ c, i, opp: OPP.test(c.title || '') ? 1 : 0 }))
+        .sort((a, b) => b.opp - a.opp || a.i - b.i)
+        .slice(0, detailLimit)
+        .map(x => x.c);
+      for (const item of scored) {
         try {
           const wrapped = await page.evaluate(u => vpn_rewrite_url(u), item.url);
           item.body = await fetchBody(detail, wrapped) || '';

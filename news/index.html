@@ -55,6 +55,9 @@ header .sub{margin:6px 0 0;color:var(--ink2);font-size:14px}
 .item.rel{background:linear-gradient(90deg,rgba(107,63,212,.07),rgba(255,255,255,0) 55%)}
 .item.rel .bar{background:#6B3FD4!important}
 .relmark{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;color:#6B3FD4;border:1px solid #6B3FD4;border-radius:4px;padding:0 7px}
+.item.opp{background:linear-gradient(90deg,rgba(192,138,0,.08),rgba(255,255,255,0) 55%)}
+.item.opp .bar{background:#C08A00!important}
+.oppmark{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;color:#8A6100;border:1px solid #C08A00;border-radius:4px;padding:0 7px}
 .ddl{display:inline-flex;align-items:center;font-size:12px;font-weight:700;border-radius:4px;padding:1px 8px;font-variant-numeric:tabular-nums}
 .ddl.soon{background:#FBE9E7;color:#B3261E}
 .ddl.mid{background:#FBF1DC;color:#8A6100}
@@ -156,12 +159,14 @@ function render(){
     if (q && !(it.title+' '+it.summary+' '+it.src).toLowerCase().includes(q)) return false;
     return true;
   });
-  const ddlState = it => !it.ddl ? 1 : (it.ddl < NOW ? 2 : 0);
+  const prio = it => (((it.rel || 0) > 0 || it.opp) ? 0 : 1);
+  const ddlState = it => (!it.ddl || prio(it) === 1) ? 1 : (it.ddl < NOW ? 2 : 0);
   items.sort((a, b) => {
     const sa = ddlState(a), sb = ddlState(b);
     if (sa !== sb) return sa - sb;
-    if (sa === 0) { // 未截止：临近优先 -> 相关 -> 最新
+    if (sa === 0) { // 未截止：临近优先 -> 相关/机会 -> 相关度 -> 最新
       if (a.ddl !== b.ddl) return a.ddl - b.ddl;
+      if (prio(a) !== prio(b)) return prio(a) - prio(b);
       if ((b.rel || 0) !== (a.rel || 0)) return (b.rel || 0) - (a.rel || 0);
       return b.ts - a.ts;
     }
@@ -169,7 +174,8 @@ function render(){
       if (a.ddl !== b.ddl) return b.ddl - a.ddl;
       return b.ts - a.ts;
     }
-    // 无 ddl：相关 -> 最新
+    // 无 ddl：相关/机会 -> 相关度 -> 最新
+    if (prio(a) !== prio(b)) return prio(a) - prio(b);
     if ((b.rel || 0) !== (a.rel || 0)) return (b.rel || 0) - (a.rel || 0);
     return b.ts - a.ts;
   });
@@ -177,17 +183,20 @@ function render(){
   const NONOP = /结果公告|废标|中标|成交|采购结果|结果公示|遴选结果|开标|流标|录取名单/;
   document.getElementById('list').innerHTML = items.map(it => {
     const rel = it.cat === 'college' && (it.rel || 0) > 0 && !NONOP.test(it.title);
+    const opp = !!it.opp && !NONOP.test(it.title);
     const ddl = ddlInfo(it.ddl);
     const topics = it.rtopics || [];
+    const hl = rel ? ' rel' : (opp ? ' opp' : '');
     return `
-    <article class="item${rel ? ' rel' : ''}">
+    <article class="item${hl}">
       <div class="bar" style="background:${catColor(it.cat)}"></div>
       <div>
         <div class="top">
           <span class="src">${esc(it.src)}</span>
           <span class="catchip" style="background:${catColor(it.cat)}">${esc(catName(it.cat))}</span>
           ${rel ? `<span class="relmark">相关</span>` : ''}
-          ${ddl ? `<span class="ddl ${ddl.cls}">${esc(ddl.label)}${it.ddl ? ` · ${ddlDate(it.ddl)}` : ''}</span>` : ''}
+          ${opp ? `<span class="oppmark">机会</span>` : ''}
+          ${ddl ? `<span class="ddl ${ddl.cls}">${esc(ddl.label)}${it.ddl ? ` · ${ddlDate(it.ddl)}` : ''}</span>` : (opp ? `<span class="ddl late">截止待公布</span>` : '')}
           <time>${fmt(it.ts)}</time>
           ${it.lang ? `<span class="lang">${it.lang==='zh'?'中文':'EN'}</span>` : ''}
         </div>

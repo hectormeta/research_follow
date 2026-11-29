@@ -72,10 +72,55 @@ _OPTICAL_FALLBACK = re.compile(
     r'photonics?|optical|optic|laser|terahertz|\bthz\b|polariton|metasurf|metamat', re.I)
 
 
+# --- 机会体裁：基金 / 指南 / 申请 / 招募 / 人才项目（不要求命中光学方向关键词）---
+# 仅在学术基金、学院信息、深圳政策三类内判定；融资/创业/AI 资讯不视为机会。
+OPP_CATS = {'academy', 'college', 'sz_policy'}
+# 可行动体裁：本身即代表可申报/招募，可独立命中
+OPP_GENRE = re.compile(
+    r'申报|申请|指南|征集|招募|招聘|教职|博士后|博后|孔雀|人才计划|英才计划|'
+    r'特聘|奖学金|访学基金|遴选|'
+    r'grant|fellowship|scholarship|proposal|open call|call for|funding|studentship|'
+    r'tenure|position|recruitment|award|research project|apply', re.I)
+# 项目/基金名词：需搭配动作词才算机会（避免政策解读、获批报道误判）
+OPP_NAME = re.compile(
+    r'基金|专项|课题|资助|青年基金|重点研发|重点专项', re.I)
+OPP_ACTION = re.compile(r'申报|申请|征集|招募|招聘|指南|遴选', re.I)
+# 排除商务结果、名单公示、行政任免、会议进展，以及政策解读/获批/论文类报道
+OPP_EXCL = re.compile(
+    r'成交|中标|废标|流标|采购|招标公告|结果公告|服务支出|合同|名单公示|公示名单|'
+    r'拟录取|录取名单|资助人员名单|获奖名单|考核结果|任期考核|任免|干部|勤工助学|'
+    r'论坛|研讨会|会议|交流会|推进会|动员会|辅导会|辅导班|研修|召开|举办|'
+    r'成果进展|取得进展|党总支|党支部|党务|宣讲会|获批|获资助|获得资助|'
+    r'红线|违规|调查处理|管理办法|新规|论文|过审|喜报|启动仪式', re.I)
+
+
+def opportunity(cat, text):
+    """是否为基金 / 项目指南 / 申请招募类重要机会（商务结果、公示与政策解读除外）。"""
+    if cat not in OPP_CATS:
+        return False
+    if OPP_EXCL.search(text or ''):
+        return False
+    if OPP_GENRE.search(text or ''):
+        return True
+    return bool(OPP_ACTION.search(text or '') and OPP_NAME.search(text or ''))
+
+
+def annotate(it):
+    """补算方向相关度、机会标记与截止日期（新抓取与跨日保留条目统一走此函数）。"""
+    text = it['title'] + ' ' + it.get('summary', '') + ' ' + it.get('_body', '')
+    it['rtopics'] = relevance(text)
+    it['rel'] = len(it['rtopics'])
+    it['opp'] = opportunity(it['cat'], text)
+    if not it.get('ddl'):
+        it['ddl'] = parse_deadline(text)
+
+
+
 # --- 截止日期解析：只在含“截止/申报/ deadline”等语义词的句子里取日期 ---
 DDL_WORD = re.compile(
     r'截止|报名|申报|申请|投递|提交|截止日期|deadline|due (date|on)|'
-    r'applications? (close|open)|closed?|报名时间|申报时间', re.I)
+    r'applications? (close|open)|closed?|报名时间|申报时间|'
+    r'指南|招募|招聘|征集|遴选|博士后|专项|基金|fellowship|grant|scholarship|program|call', re.I)
 _CN_FULL = re.compile(r'(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日?')
 _CN_MD = re.compile(r'(\d{1,2})\s*月\s*(\d{1,2})\s*日')
 _ISO = re.compile(r'(\d{4})[-/](\d{1,2})[-/](\d{1,2})')
@@ -375,6 +420,7 @@ def parse_portal_cards(feed, cards):
         body = clean(d.get('body'))
         it = make_item(feed, title, body, feed['name'], url, ts)
         if it:
+            it['_body'] = body
             it['ddl'] = parse_deadline(title + ' ' + body)
             out.append(it)
     return out
@@ -480,6 +526,8 @@ def main():
     kept = [p for p in old.get('items', [])
             if NOW_MS - p.get('ts', 0) <= WINDOW
             and pass_filter(p['cat'], p['title'] + ' ' + p.get('summary', ''), p.get('src', ''))]
+    for p in kept:
+        annotate(p)
     by_key = {p['k']: p for p in kept}
     by_title = {norm_title(p['title']): p['k'] for p in kept}
     errs, fresh = [], []
@@ -506,10 +554,7 @@ def main():
                 text = it['title'] + ' ' + it['summary']
                 if not pass_filter(it['cat'], text, it['src']):
                     continue
-                hit = relevance(text)
-                it['rtopics'] = hit
-                it['rel'] = len(hit)
-                it['ddl'] = parse_deadline(text)
+                annotate(it)
                 tk = norm_title(it['title'])
                 old_k = by_title.get(tk)
                 old = by_key.get(old_k) if old_k else None
@@ -524,7 +569,13 @@ def main():
                         fresh.append(it)
                         kept += 1
                 elif it['k'] in by_key:
-                    if it['ts'] > by_key[it['k']]['ts']:
+                    prev = by_key[it['k']]
+                    # 新条目缺正文时回填旧正文；旧有截止日而新未解析到时保留旧 ddl
+                    if len(it.get('summary', '')) < len(prev.get('summary', '')):
+                        it['summary'] = prev['summary']
+                    if prev.get('ddl') and not it.get('ddl'):
+                        it['ddl'] = prev['ddl']
+                    if it['ts'] >= prev['ts'] or len(it.get('summary', '')) > len(prev.get('summary', '')):
                         by_key[it['k']] = it
                         fresh.append(it)
                         kept += 1
@@ -540,19 +591,22 @@ def main():
 
     items = list(by_key.values())
 
-    # 排序：截止时间优先，再看相关性。
-    #   0 未截止 ddl：剩余天数近者优先 -> 相关度降序 -> 最新
-    #   1 无 ddl：相关度降序 -> 最新
+    # 排序：截止时间优先；同档内方向相关/机会优先，再相关度、机会、最新。
+    #   0 未截止 ddl：剩余天数近者优先 -> 相关/机会 -> 最新
+    #   1 无 ddl：相关/机会 -> 相关度 -> 最新
     #   2 已截止：沉底，最近截止在前 -> 最新
     def _sort_key(p):
         ddl = p.get('ddl')
         rel = -(p.get('rel') or 0)
+        opp = 0 if p.get('opp') else 1
+        prio = 0 if ((p.get('rel') or 0) > 0 or p.get('opp')) else 1
         ts = -p['ts']
-        if ddl is None:
-            return (1, 0, 0, rel, ts)
-        if ddl >= NOW_MS:
-            return (0, ddl, rel, ts, 0)
-        return (2, -ddl, ts, 0, 0)
+        # 仅机会/相关条目参与截止日分档；普通行政通知即使带日期也不插队
+        if ddl is not None and prio == 0:
+            if ddl >= NOW_MS:
+                return (0, ddl, prio, rel, opp, ts, 0)
+            return (2, -ddl, ts, 0, 0, 0, 0)
+        return (1, prio, rel, opp, ts, 0, 0)
 
     items.sort(key=_sort_key)
     # per-category cap
@@ -563,6 +617,9 @@ def main():
         if n < MAX_PER_CAT:
             capped.append(p)
             seen_cat[p['cat']] = n + 1
+
+    for p in items:
+        p.pop('_body', None)
 
     payload = {
         'generated': NOW_MS,
