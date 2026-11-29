@@ -74,16 +74,24 @@ async function submitLogin(page, cred, debug) {
 
 // 从卡片祖先链的 React props 中按 DOM 顺序收集去重后的列表数据
 async function extractList(page) {
-  return page.evaluate(() => {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await page.evaluate(() => {
     const seen = new Set();
     const arr = [];
+    const linkKeys = ['url', 'link', 'href', 'redirectUrl', 'detailUrl', 'contentUrl', 'targetUrl', 'jumpUrl'];
     const walk = (obj, d) => {
       if (!obj || typeof obj !== 'object' || d > 5) return;
-      if (obj.data && typeof obj.data === 'object' && obj.data.url) {
+      if (obj.data && typeof obj.data === 'object' && obj.data.url !== undefined) {
         const dd = obj.data;
         if (dd.id != null && !seen.has(dd.id)) {
           seen.add(dd.id);
-          arr.push({ title: dd.title || '', url: dd.url, id: dd.id, date: dd.publisher_date || '' });
+          const links = {};
+          for (const k of Object.keys(dd)) {
+            const v = dd[k];
+            if (typeof v === 'string' && /https?:|page\.htm|webvpn|portal-info|\/\d{4}\//.test(v)) links[k] = v;
+          }
+          arr.push({ title: dd.title || '', url: dd.url, id: dd.id, date: dd.publisher_date || '', links, keys: Object.keys(dd).slice(0, 24) });
         }
       }
       for (const v of Object.values(obj)) walk(v, d + 1);
@@ -96,22 +104,35 @@ async function extractList(page) {
         n = n.parentElement;
       }
     }
-    return arr;
-  });
+      return arr;
+    });
+    } catch (e) {
+      await page.waitForTimeout(1200).catch(() => {});
+    }
+  }
+  return [];
 }
 
 async function fetchBody(detailPage, wrapped) {
   await detailPage.goto(wrapped, { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {});
-  await detailPage.waitForSelector('.wp_articlecontent p, article p', { timeout: 6000 }).catch(() => {});
-  return detailPage.evaluate(() => {
-    const root = document.querySelector('.wp_articlecontent') || document.querySelector('article');
-    if (!root) return '';
-    return [...root.querySelectorAll('p')]
-      .map(p => (p.innerText || '').trim())
-      .filter(t => t && !/浏览次数|发布时间|来源：/.test(t))
-      .join(' ')
-      .slice(0, 1600);
-  }).catch(() => '');
+  await detailPage.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
+  await detailPage.waitForSelector('.wp_articlecontent p, article p, .wp_articlecontent, article', { timeout: 6000 }).catch(() => {});
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const text = await detailPage.evaluate(() => {
+        const root = document.querySelector('.wp_articlecontent') || document.querySelector('article')
+          || document.querySelector('.news_content') || document.querySelector('.content');
+        if (!root) return '';
+        const raw = (root.innerText || '').trim();
+        return raw.split(/\s+/).filter(t => t && !/浏览次数|发布时间|来源：/.test(t)).join(' ');
+      });
+      if (text) return text.slice(0, 2400);
+    } catch (e) {
+      // 详情页二次导航导致上下文销毁：等待稳定后重试一次
+      await detailPage.waitForTimeout(1200).catch(() => {});
+    }
+  }
+  return '';
 }
 
 async function attempt(browser, cred, START, debug) {
@@ -136,14 +157,25 @@ async function attempt(browser, cred, START, debug) {
       authCode = await submitLogin(page, cred, debug);
     }
 
+    let prev = -1, stagnant = 0;
     for (let i = 0; i < 10; i++) {
       await page.waitForTimeout(3000);
       await dismissTrustLayer();
-      cards = await extractList(page);
-      if (cards.length > 0) break;
-      if (await has('.user .userinput input')) {
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)).catch(() => {});
+      const cur = await extractList(page);
+      const seen = new Set(cards.map(c => c.id));
+      for (const c of cur) {
+        if (c.id != null && !seen.has(c.id)) { cards.push(c); seen.add(c.id); }
+      }
+      if (cards.length === 0 && await has('.user .userinput input')) {
         authCode = await submitLogin(page, cred, debug);
       }
+      if (cards.length === prev) {
+        if (++stagnant >= 2) break;
+      } else {
+        stagnant = 0;
+      }
+      prev = cards.length;
     }
     return { ctx, page, cards, authCode };
   } finally {
@@ -162,7 +194,9 @@ async function main() {
   try { ({ chromium } = require('playwright')); }
   catch (e) { console.error('playwright module unavailable'); process.exit(1); }
 
-  const START = process.env.PORTAL_HOME || DEFAULT_START;
+  const home = process.env.PORTAL_HOME || DEFAULT_START;
+  // 入口必须落到教师新闻列表页；缺 page/tab 参数的简化链回退默认完整入口
+  const START = home.includes('page_group_teacher_home') ? home : DEFAULT_START;
   const debug = !!process.env.PORTAL_DEBUG;
   const detailLimit = Math.max(0, parseInt(process.env.PORTAL_DETAIL_LIMIT || '10', 10) || 0);
   const browser = await chromium.launch({

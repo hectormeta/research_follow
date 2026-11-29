@@ -85,24 +85,30 @@ OPP_GENRE = re.compile(
 OPP_NAME = re.compile(
     r'基金|专项|课题|资助|青年基金|重点研发|重点专项', re.I)
 OPP_ACTION = re.compile(r'申报|申请|征集|招募|招聘|指南|遴选', re.I)
-# 排除商务结果、名单公示、行政任免、会议进展，以及政策解读/获批/论文类报道
-OPP_EXCL = re.compile(
+# 商务结果 / 公示 / 任免 / 党务 / 获批等：标题或正文命中即排除
+OPP_EXCL_STRONG = re.compile(
     r'成交|中标|废标|流标|采购|招标公告|结果公告|服务支出|合同|名单公示|公示名单|'
-    r'拟录取|录取名单|资助人员名单|获奖名单|考核结果|任期考核|任免|干部|勤工助学|'
-    r'论坛|研讨会|会议|交流会|推进会|动员会|辅导会|辅导班|研修|召开|举办|'
-    r'成果进展|取得进展|党总支|党支部|党务|宣讲会|获批|获资助|获得资助|'
-    r'红线|违规|调查处理|管理办法|新规|论文|过审|喜报|启动仪式', re.I)
+    r'拟录取|录取名单|资助人员名单|获奖名单|考核结果|任期考核|任免|干部|'
+    r'党总支|党支部|党务|'
+    r'红线|违规|调查处理|管理办法|新规|论文|过审|喜报', re.I)
+# 活动 / 进展 / 获批报道类：仅标题命中才排除（正文顺带提到配套活动、“获批后”条件不否定整条指南）
+OPP_EXCL_TITLE = re.compile(
+    r'勤工助学|论坛|研讨会|会议|交流会|推进会|动员会|辅导会|辅导班|研修|'
+    r'召开|举办|成果进展|取得进展|宣讲会|启动仪式|'
+    r'获批|获资助|获得资助|'
+    r'awards? [a-z\- ]{0,40} to \d+|awarded to|recipient|recipients|winners?|honorees?|selected (as|for)|granted to', re.I)
 
 
-def opportunity(cat, text):
+def opportunity(cat, title, body=''):
     """是否为基金 / 项目指南 / 申请招募类重要机会（商务结果、公示与政策解读除外）。"""
     if cat not in OPP_CATS:
         return False
-    if OPP_EXCL.search(text or ''):
+    text = f'{title} {body}'
+    if OPP_EXCL_STRONG.search(text) or OPP_EXCL_TITLE.search(title or ''):
         return False
-    if OPP_GENRE.search(text or ''):
+    if OPP_GENRE.search(text):
         return True
-    return bool(OPP_ACTION.search(text or '') and OPP_NAME.search(text or ''))
+    return bool(OPP_ACTION.search(text) and OPP_NAME.search(text or ''))
 
 
 def annotate(it):
@@ -110,7 +116,7 @@ def annotate(it):
     text = it['title'] + ' ' + it.get('summary', '') + ' ' + it.get('_body', '')
     it['rtopics'] = relevance(text)
     it['rel'] = len(it['rtopics'])
-    it['opp'] = opportunity(it['cat'], text)
+    it['opp'] = opportunity(it['cat'], it['title'], it.get('summary', '') + ' ' + it.get('_body', ''))
     if not it.get('ddl'):
         it['ddl'] = parse_deadline(text)
 
@@ -119,8 +125,9 @@ def annotate(it):
 # --- 截止日期解析：只在含“截止/申报/ deadline”等语义词的句子里取日期 ---
 DDL_WORD = re.compile(
     r'截止|报名|申报|申请|投递|提交|截止日期|deadline|due (date|on)|'
-    r'applications? (close|open)|closed?|报名时间|申报时间|'
-    r'指南|招募|招聘|征集|遴选|博士后|专项|基金|fellowship|grant|scholarship|program|call', re.I)
+    r'applications? (close|open)|closed?|报名时间|申报时间|申请时间|院内申请|'
+    r'受理时间|申报受理|提交时间|受理|日前|指南|招募|招聘|征集|遴选|博士后|专项|基金|'
+    r'fellowship|grant|scholarship|program|call', re.I)
 _CN_FULL = re.compile(r'(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日?')
 _CN_MD = re.compile(r'(\d{1,2})\s*月\s*(\d{1,2})\s*日')
 _ISO = re.compile(r'(\d{4})[-/](\d{1,2})[-/](\d{1,2})')
@@ -149,44 +156,68 @@ def _ymd(y, m, d):
         return None
 
 
+_END_WORD = re.compile(r'截止|截止日期|截止时间|日前|close|deadline|due', re.I)
+_RANGE = re.compile(r'\d{1,2}\s*月\s*\d{1,2}\s*日?\s*[-—~至]\s*\d')
+_EXCL_SENT = re.compile(r'出生|周岁|年龄条件|出生日期|年满')
+
+
+def _dates_in_sent(sent, now_ms):
+    """收集句子内所有有效日期（毫秒），按出现位置排序；月日已过则归下一年。"""
+    out = []
+
+    def add(m, y, mo, d):
+        v = _ymd(y, mo, d)
+        if v:
+            out.append((m.start(), v))
+
+    for m in _CN_FULL.finditer(sent):
+        add(m, m.group(1), m.group(2), m.group(3))
+    for m in _ISO.finditer(sent):
+        add(m, m.group(1), m.group(2), m.group(3))
+    for m in _EN_DATE.finditer(sent):
+        if m.group(1):
+            d, mon, y = m.group(1), m.group(2).lower(), m.group(3)
+        else:
+            mon, d, y = m.group(4).lower(), m.group(5), m.group(6)
+        add(m, y, _MON.get(mon[:3], 0), d)
+    for m in _CN_MD.finditer(sent):
+        mo, d = int(m.group(1)), int(m.group(2))
+        y = dt.datetime.fromtimestamp(now_ms / 1000, CST).year
+        v = _ymd(y, mo, d)
+        if v and v < now_ms - 30 * DAY_MS:
+            v = _ymd(y + 1, mo, d)
+        if v:
+            out.append((m.start(), v))
+    out.sort()
+    seen, dates = set(), []
+    for _, v in out:
+        if v not in seen:
+            seen.add(v)
+            dates.append(v)
+    return dates
+
+
 def parse_deadline(text, now=None):
-    """从文本中提取截止日期（ms, +08:00 当天结束）；无明确 ddl 语境返回 None。"""
+    """从文本中提取截止日期（ms, +08:00 当天结束）；无明确 ddl 语境返回 None。
+
+    两遍扫描：先取含“截止/日前”或区间的强截止句（取末端日期），
+    再回退到普通申请语境句；资格年龄/出生条件句不取日期。
+    """
     if not text:
         return None
-    if now is None:
-        now = NOW_MS
-    elif hasattr(now, 'timestamp'):
-        now = now.timestamp() * 1000
-    now_ms = now
+    now_ms = (now.timestamp() * 1000) if hasattr(now, 'timestamp') else (now or NOW_MS)
+    strong, weak = [], []
     for sent in re.split(r'[。；;\n！!？?]', text):
-        if not DDL_WORD.search(sent):
+        if not DDL_WORD.search(sent) or _EXCL_SENT.search(sent):
             continue
-        m = _CN_FULL.search(sent) or _ISO.search(sent)
-        if m:
-            y, mo, d = m.group(1), m.group(2), m.group(3)
-            v = _ymd(y, mo, d)
-            if v:
-                return v
-        m = _CN_MD.search(sent)
-        if m:
-            mo, d = int(m.group(1)), int(m.group(2))
-            y = dt.datetime.fromtimestamp(now_ms / 1000, CST).year
-            v = _ymd(y, mo, d)
-            if v and v < now_ms - 30 * DAY_MS:  # 月日已过则归到下一年
-                v = _ymd(y + 1, mo, d)
-            if v:
-                return v
-        m = _EN_DATE.search(sent)
-        if m:
-            if m.group(1):  # D Mon YYYY
-                d, mon, y = m.group(1), m.group(2).lower(), m.group(3)
-                v = _ymd(y, _MON.get(mon[:3], 0), d)
-            else:           # Mon D, YYYY
-                mon, d, y = m.group(4).lower(), m.group(5), m.group(6)
-                v = _ymd(y, _MON.get(mon[:3], 0), d)
-            if v:
-                return v
-    return None
+        dates = _dates_in_sent(sent, now_ms)
+        if not dates:
+            continue
+        if _END_WORD.search(sent) or _RANGE.search(sent):
+            strong.append(dates[-1])
+        else:
+            weak.append(dates[0])
+    return strong[0] if strong else (weak[0] if weak else None)
 
 
 def pass_filter(cat, text, src=''):
