@@ -141,7 +141,7 @@ function renderTabs(){
   const counts = {};
   for (const it of DATA.items) counts[it.cat] = (counts[it.cat]||0)+1;
   const tabs = [{id:'all', name:'全部', color:'#1F3550'}, ...CATS]
-    .filter(t => t.id==='all' || (counts[t.id]||0)>0);
+    .filter(t => t.id==='all' || t.id==='college' || (counts[t.id]||0)>0);
   document.getElementById('tabs').innerHTML = tabs.map(t => {
     const n = t.id==='all' ? DATA.items.length : (counts[t.id]||0);
     return `<button class="tab" role="tab" aria-pressed="${active===t.id}" data-cat="${t.id}">
@@ -179,7 +179,11 @@ function render(){
     if ((b.rel || 0) !== (a.rel || 0)) return (b.rel || 0) - (a.rel || 0);
     return b.ts - a.ts;
   });
-  document.getElementById('empty').hidden = items.length>0;
+  const empty = document.getElementById('empty');
+  empty.hidden = items.length > 0;
+  empty.textContent = active === 'college' && !DATA.portal_env?.cred && !DATA.items.some(it => it.cat === 'college')
+    ? '本次更新未连接学院门户，暂无可显示的公告。'
+    : '当前分类下近期暂无符合条件的条目。';
   const NONOP = /结果公告|废标|中标|成交|采购结果|结果公示|遴选结果|开标|流标|录取名单/;
   document.getElementById('list').innerHTML = items.map(it => {
     const rel = it.cat === 'college' && (it.rel || 0) > 0 && !NONOP.test(it.title);

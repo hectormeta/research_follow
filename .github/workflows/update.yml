@@ -1,17 +1,10 @@
 name: Update papers
 
-# Daily data is normally pushed by a local Cowork task (~08:30 Beijing) together with
-# Chinese summaries. This workflow:
-#   - on every push to main: just publishes the site;
-#   - at 11:30 Beijing: backup fetch, only if data.json is older than 20 h;
-#   - on manual run: fetch now.
 on:
   push:
     branches: [main]
   schedule:
     - cron: '30 3 * * *'
-    # 21:30 Beijing：收盘后重建 perm-portfolio 页面（论文数据此时不到 20h，不会触发抓取）
-    - cron: '30 13 * * *'
   workflow_dispatch: {}
 
 permissions:
@@ -37,12 +30,12 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Fetch papers (backup)
+      - name: Fetch papers
         if: github.event_name != 'push'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
-        run: python scripts/update.py ${{ github.event_name == 'schedule' && '--if-stale 20' || '' }}
+        run: python scripts/update.py
 
       - name: Fetch news
         if: github.event_name != 'push'
@@ -61,7 +54,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data.json summaries.json trends.json authors.json thumbs.json archive x news/data.json
           if ! git diff --cached --quiet; then
-            git commit -m "Update papers $(date -u +%F) (Actions backup)"
+            git commit -m "Update papers $(date -u +%F) (Actions)"
             git pull --rebase -X theirs origin main || true
             git push
           fi
