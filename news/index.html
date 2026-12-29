@@ -189,7 +189,7 @@ function render(){
   gate.hidden = active !== 'college' || collegeItems !== null;
   const note = document.getElementById('archiveNote');
   note.hidden = active !== 'college' || !collegeItems;
-  if (!note.hidden) note.textContent = '历史存档 · 最新公告日期 ' + new Date(Math.max(...collegeItems.map(it => it.ts))).toLocaleDateString('zh-CN');
+  if (!note.hidden) note.textContent = '学院公告 · 最新公告日期 ' + new Date(Math.max(...collegeItems.map(it => it.ts))).toLocaleDateString('zh-CN');
   const source = active === 'college' ? (collegeItems || []) : DATA.items;
   const q = query.trim().toLowerCase();
   const items = source.filter(it => {

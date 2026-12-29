@@ -42,6 +42,26 @@ jobs:
         continue-on-error: true          # 新闻抓取失败就保留上一版 data.json，不影响发布
         run: python3 scripts/update_news.py
 
+      - name: Sync encrypted college notices
+        if: github.event_name != 'push'
+        continue-on-error: true
+        env:
+          PORTAL_USER: ${{ secrets.PORTAL_USER }}
+          PORTAL_PASS: ${{ secrets.PORTAL_PASS }}
+          COLLEGE_PASSWORD: ${{ secrets.COLLEGE_PASSWORD }}
+        run: |
+          if [[ -z "$PORTAL_USER" || -z "$PORTAL_PASS" || -z "$COLLEGE_PASSWORD" ]]; then
+            echo "::warning::Set PORTAL_USER, PORTAL_PASS and COLLEGE_PASSWORD to enable college updates"
+            exit 0
+          fi
+          (
+            unset PORTAL_USER PORTAL_PASS COLLEGE_PASSWORD
+            npm install --prefix "$RUNNER_TEMP/college" --ignore-scripts playwright@1.56.1
+            "$RUNNER_TEMP/college/node_modules/.bin/playwright" install chromium
+          )
+          export NODE_PATH="$RUNNER_TEMP/college/node_modules"
+          node scripts/encrypt_college.cjs
+
       - name: Build portfolio
         if: github.event_name != 'push'
         continue-on-error: true          # 抓数失败就保留上一版页面，不影响论文站发布
@@ -61,7 +81,7 @@ jobs:
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data.json summaries.json trends.json authors.json thumbs.json archive x news/data.json
+          git add data.json summaries.json trends.json authors.json thumbs.json archive x news/data.json news/college.json
           if ! git diff --cached --quiet; then
             git commit -m "Update papers $(date -u +%F) (Actions)"
             git pull --rebase -X theirs origin main || true

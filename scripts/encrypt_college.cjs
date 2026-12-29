@@ -1,11 +1,28 @@
 const fs = require('node:fs');
 const crypto = require('node:crypto');
-const data = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
-const items = data.items.filter(item => item.cat === 'college');
-if (!items.length) throw Error('No announcements');
-const salt = crypto.randomBytes(16);
-const iv = crypto.randomBytes(12);
-const key = crypto.pbkdf2Sync(fs.readFileSync(0,'utf8').trim(),salt,600000,32,'sha256');
-const cipher = crypto.createCipheriv('aes-256-gcm',key,iv);
-const body = Buffer.concat([cipher.update(JSON.stringify(items)),cipher.final(),cipher.getAuthTag()]);
-fs.writeFileSync('news/college.json',JSON.stringify([salt,iv,body].map(buf=>buf.toString('base64'))));
+const {execFileSync} = require('node:child_process');
+const file = 'news/college.json';
+const password = process.env.COLLEGE_PASSWORD;
+if (!password) throw Error('Missing COLLEGE_PASSWORD');
+function derive(salt) {
+  return crypto.pbkdf2Sync(password, salt, 600000, 32, 'sha256');
+}
+const [oldSalt, oldIv, encrypted] = JSON.parse(fs.readFileSync(file,'utf8')).map(s => Buffer.from(s,'base64'));
+const decipher = crypto.createDecipheriv('aes-256-gcm',derive(oldSalt),oldIv);
+decipher.setAuthTag(encrypted.subarray(-16));
+const previous = JSON.parse(Buffer.concat([decipher.update(encrypted.subarray(0,-16)),decipher.final()]).toString());
+delete process.env.COLLEGE_PASSWORD;
+const fresh = JSON.parse(execFileSync('python3', ['scripts/fetch_college.py'], {encoding:'utf8',maxBuffer:8388608}));
+if (!fresh.length) throw Error('No portal notices received. Keeping the previous archive.');
+const records = new Map(previous.map(item => [item.k,item]));
+for (const item of fresh) records.set(item.k,item);
+const items = [...records.values()].sort((a,b)=>b.ts-a.ts).slice(0,200);
+if (JSON.stringify(items) !== JSON.stringify(previous)) {
+  const salt = crypto.randomBytes(16);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm',derive(salt),iv);
+  const body = Buffer.concat([cipher.update(JSON.stringify(items)),cipher.final(),cipher.getAuthTag()]);
+  fs.writeFileSync(file+'.tmp',JSON.stringify([salt,iv,body].map(buf=>buf.toString('base64'))));
+  fs.renameSync(file+'.tmp',file);
+}
+console.log('College notices fetched:',fresh.length);
