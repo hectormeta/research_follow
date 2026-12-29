@@ -47,6 +47,15 @@ jobs:
         continue-on-error: true          # 抓数失败就保留上一版页面，不影响论文站发布
         run: python3 perm-portfolio/build.py
 
+      - name: Check public news before committing or publishing
+        run: |
+          python3 - <<'PY'
+          import json
+          with open('news/data.json', encoding='utf-8') as file:
+              if any(item['cat'] == 'college' for item in json.load(file)['items']):
+                  raise SystemExit('College announcements require encryption before publishing')
+          PY
+
       - name: Commit data
         if: github.event_name != 'push'
         run: |

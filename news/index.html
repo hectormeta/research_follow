@@ -96,6 +96,12 @@ header .sub{margin:6px 0 0;color:var(--ink2);font-size:14px}
   <input class="search" id="search" type="search" placeholder="搜索标题 / 来源 / 摘要…" aria-label="搜索资讯">
 
   <div class="list" id="list"></div>
+  <form id="collegeGate" hidden>
+    <label>学院信息 <input type="password" required autocomplete="current-password" placeholder="请输入访问密码"></label>
+    <button class="tab" type="submit">解锁</button>
+    <span role="status"></span>
+  </form>
+  <div id="archiveNote" hidden></div>
   <div class="empty" id="empty" hidden>当前分类下近期暂无符合条件的条目。</div>
 
   <div class="foot">
@@ -143,7 +149,7 @@ function renderTabs(){
   const tabs = [{id:'all', name:'全部', color:'#1F3550'}, ...CATS]
     .filter(t => t.id==='all' || t.id==='college' || (counts[t.id]||0)>0);
   document.getElementById('tabs').innerHTML = tabs.map(t => {
-    const n = t.id==='all' ? DATA.items.length : (counts[t.id]||0);
+    const n = t.id==='college' ? (collegeItems?.length ?? '🔒') : t.id==='all' ? DATA.items.length : (counts[t.id]||0);
     return `<button class="tab" role="tab" aria-pressed="${active===t.id}" data-cat="${t.id}">
       <i style="background:${t.color}"></i>${esc(t.name)}<span class="n">${n}</span></button>`;
   }).join('');
@@ -152,9 +158,41 @@ function renderTabs(){
   }));
 }
 
+const gate = document.getElementById('collegeGate');
+let collegeItems = null;
+gate.addEventListener('submit', async event => {
+  event.preventDefault();
+  const status = gate.querySelector('span');
+  const input = gate.querySelector('input');
+  status.textContent = '正在解锁…';
+  try {
+    const response = await fetch('college.json', {cache:'no-cache'});
+    if (!response.ok) throw new Error();
+    const [salt, iv, ciphertext] = (await response.json()).map(value =>
+      Uint8Array.from(atob(value), char => char.charCodeAt(0)));
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(input.value), 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey(
+      {name:'PBKDF2', salt, iterations:600000, hash:'SHA-256'}, base,
+      {name:'AES-GCM', length:256}, false, ['decrypt']);
+    const bytes = await crypto.subtle.decrypt({name:'AES-GCM', iv}, key, ciphertext);
+    collegeItems = JSON.parse(new TextDecoder().decode(bytes));
+    input.value = '';
+    status.textContent = '';
+    renderTabs();
+    render();
+  } catch {
+    status.textContent = '解锁失败，请检查密码或刷新页面重试。';
+  }
+});
+
 function render(){
+  gate.hidden = active !== 'college' || collegeItems !== null;
+  const note = document.getElementById('archiveNote');
+  note.hidden = active !== 'college' || !collegeItems;
+  if (!note.hidden) note.textContent = '历史存档 · 最新公告日期 ' + new Date(Math.max(...collegeItems.map(it => it.ts))).toLocaleDateString('zh-CN');
+  const source = active === 'college' ? (collegeItems || []) : DATA.items;
   const q = query.trim().toLowerCase();
-  const items = DATA.items.filter(it => {
+  const items = source.filter(it => {
     if (active!=='all' && it.cat!==active) return false;
     if (q && !(it.title+' '+it.summary+' '+it.src).toLowerCase().includes(q)) return false;
     return true;
@@ -180,7 +218,7 @@ function render(){
     return b.ts - a.ts;
   });
   const empty = document.getElementById('empty');
-  empty.hidden = items.length > 0;
+  empty.hidden = !gate.hidden || items.length > 0;
   empty.textContent = active === 'college' && !DATA.portal_env?.cred && !DATA.items.some(it => it.cat === 'college')
     ? '本次更新未连接学院门户，暂无可显示的公告。'
     : '当前分类下近期暂无符合条件的条目。';
@@ -227,6 +265,7 @@ async function init(){
     document.getElementById('status').innerHTML = `<span class="err">${esc(e.message)}；请稍后由定时任务重新生成。</span>`;
     return;
   }
+  DATA.items = DATA.items.filter(it => it.cat !== 'college');
   CATS = DATA.cats || [];
   const gen = DATA.generated ? new Date(DATA.generated).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}) : '';
   document.getElementById('sub').textContent = `每日自动更新 · ${DATA.items.length} 条 · 更新于 ${gen}`;

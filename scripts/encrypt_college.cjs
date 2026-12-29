@@ -1,0 +1,11 @@
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+const data = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const items = data.items.filter(item => item.cat === 'college');
+if (!items.length) throw Error('No announcements');
+const salt = crypto.randomBytes(16);
+const iv = crypto.randomBytes(12);
+const key = crypto.pbkdf2Sync(fs.readFileSync(0,'utf8').trim(),salt,600000,32,'sha256');
+const cipher = crypto.createCipheriv('aes-256-gcm',key,iv);
+const body = Buffer.concat([cipher.update(JSON.stringify(items)),cipher.final(),cipher.getAuthTag()]);
+fs.writeFileSync('news/college.json',JSON.stringify([salt,iv,body].map(buf=>buf.toString('base64'))));
