@@ -86,6 +86,7 @@ button:focus-visible,.sitebar a:focus-visible{outline:3px solid #4285e8;outline-
 #collegeGate:not([hidden]){display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:20px 0}
 #collegeGate input{padding:10px;border:1px solid #9baec3;border-radius:8px;font:inherit;max-width:100%;box-sizing:border-box}
 #lockCollege{margin:8px 0 16px}
+#regions:not([hidden]){display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 </style>
 </head>
 <body>
@@ -101,6 +102,11 @@ button:focus-visible,.sitebar a:focus-visible{outline:3px solid #4285e8;outline-
   </header>
 
   <div class="tabs" id="tabs" role="group" aria-label="新闻分类"></div>
+  <div id="regions" role="group" aria-label="政策地区" hidden>
+    <button class="tab" data-region="all" aria-pressed="true">全部地区</button>
+    <button class="tab" data-region="sz" aria-pressed="false">深圳</button>
+    <button class="tab" data-region="gd" aria-pressed="false">广东（含深圳）</button>
+  </div>
   <input class="search" id="search" type="search" placeholder="搜索标题 / 来源 / 摘要…" aria-label="搜索资讯">
 
   <form id="collegeGate" hidden>
@@ -151,6 +157,18 @@ function fmt(ts){
 function catColor(id){ const c = CATS.find(x=>x.id===id); return c ? c.color : '#7A8794'; }
 function catName(id){ const c = CATS.find(x=>x.id===id); return c ? c.name : id; }
 
+let region = 'all';
+const regions = document.getElementById('regions');
+regions.querySelectorAll('button').forEach(button => button.addEventListener('click', () => {
+  region = button.dataset.region;
+  regions.querySelectorAll('button').forEach(el => el.setAttribute('aria-pressed', String(el === button)));
+  render();
+}));
+function matchesRegion(it) {
+  const text = [it.title, it.src, it.summary, it.url].join(' ');
+  const shenzhen = it.cat === 'sz_policy' || /深圳|深人社|深科创|shenzhen|\.sz\.gov\.cn/i.test(text);
+  return region === 'all' || shenzhen || (region === 'gd' && /广东|广州|珠海|佛山|东莞|中山|惠州|汕头|江门|肇庆|湛江|茂名|潮州|揭阳|清远|河源|汕尾|梅州|韶关|阳江|云浮|guangdong|\.gd\.gov\.cn/i.test(text));
+}
 function renderTabs(){
   const counts = {};
   for (const it of DATA.items) counts[it.cat] = (counts[it.cat]||0)+1;
@@ -162,9 +180,9 @@ function renderTabs(){
     return `<button class="tab" aria-pressed="${active===t.id}" data-cat="${t.id}">
       <i style="background:${t.color}"></i>${esc(t.name)}<span class="n">${n}</span></button>`;
   }).join('');
-  document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#tabs .tab').forEach(b => b.addEventListener('click', () => {
     active = b.dataset.cat;
-    document.querySelectorAll('.tab').forEach(tab => tab.setAttribute('aria-pressed', String(tab === b)));
+    document.querySelectorAll('#tabs .tab').forEach(tab => tab.setAttribute('aria-pressed', String(tab === b)));
     render();
   }));
 }
@@ -234,9 +252,11 @@ function render(){
   const note = document.getElementById('archiveNote');
   note.hidden = active !== 'college' || !collegeItems;
   if (!note.hidden) note.textContent = '学院公告 · 最新公告日期 ' + new Date(Math.max(...collegeItems.map(it => it.ts))).toLocaleDateString('zh-CN');
+  regions.hidden = !['academy','sz_policy'].includes(active);
   const source = active === 'college' ? (collegeItems || []) : DATA.items;
   const q = query.trim().toLowerCase();
   const items = source.filter(it => {
+    if (!regions.hidden && !matchesRegion(it)) return false;
     if (active!=='all' && it.cat!==active) return false;
     if (q && !(it.title+' '+it.summary+' '+it.src).toLowerCase().includes(q)) return false;
     return true;
