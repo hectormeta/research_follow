@@ -149,9 +149,18 @@ select:focus,input:focus{border-color:var(--green)}
   .wrap{padding:0 15px}
   header.top{padding:26px 0 18px}
 }
+.sitebar{display:flex;justify-content:center;gap:6px;background:#fff;padding:10px 2%;border-bottom:1px solid #d5dfe9;flex-wrap:wrap;font:600 15px/1.5 system-ui,sans-serif}
+.sitebar a{padding:9px 18px;border-radius:8px;color:#354c67;text-decoration:none}
+.sitebar a:hover,.tab:hover{background:#e5eefc;color:#123b76}
+.sitebar a[aria-current],.tab[aria-pressed="true"],.seg button[aria-pressed="true"]{background:#164fae;color:white;border-color:#164fae;font-weight:700;box-shadow:0 3px 8px #10397126}
+.tab[aria-pressed="true"] .n{color:white}
+.tab[aria-pressed="true"] i{background:white!important}
+button:focus-visible,.sitebar a:focus-visible{outline:3px solid #4285e8;outline-offset:3px}
+@media(max-width:600px){.sitebar{display:grid;grid-template-columns:1fr 1fr;text-align:center}.sitebar a{padding:8px 4px;font-size:14px}}
 </style>
 </head>
 <body>
+<nav class="sitebar" aria-label="网站导航"><a href="../index.html">微纳光学文献</a><a href="../explore.html">趋势与探索</a><a href="../news/">新闻与机会</a><a href="../perm-portfolio/" aria-current="page">投资组合</a></nav>
 
 <div class="wrap">
   <header class="top">
@@ -160,7 +169,7 @@ select:focus,input:focus{border-color:var(--green)}
         <div class="kicker">Permanent Portfolio · 中国版 · 全球增强</div>
         <h1 class="serif">永久投资组合</h1>
         <div class="sub" id="heroSub">四条腿：A股·红利·美股·债券·黄金·现金，不预测市场，只做再平衡。<br>历史回溯 2013 年 12 月至今，每交易日收盘后自动更新。</div>
-        <div style="margin-top:8px;font-size:13px"><a href="../index.html" style="color:#2F6BD8;text-decoration:none">微纳光学文献</a> · <a href="../explore.html" style="color:#2F6BD8;text-decoration:none">趋势与探索</a> · <a href="../news/index.html" style="color:#2F6BD8;text-decoration:none">新闻与机会</a></div>
+        
       </div>
       <div class="sync"><span class="dot snap" id="syncDot"></span><span id="syncText">数据加载中…</span></div>
     </div>

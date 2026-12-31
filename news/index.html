@@ -74,9 +74,18 @@ header .sub{margin:6px 0 0;color:var(--ink2);font-size:14px}
   .item{grid-template-columns:4px minmax(0,1fr)}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.sitebar{display:flex;justify-content:center;gap:6px;background:#fff;padding:10px 2%;border-bottom:1px solid #d5dfe9;flex-wrap:wrap;font:600 15px/1.5 system-ui,sans-serif}
+.sitebar a{padding:9px 18px;border-radius:8px;color:#354c67;text-decoration:none}
+.sitebar a:hover,.tab:hover{background:#e5eefc;color:#123b76}
+.sitebar a[aria-current],.tab[aria-pressed="true"],.seg button[aria-pressed="true"]{background:#164fae;color:white;border-color:#164fae;font-weight:700;box-shadow:0 3px 8px #10397126}
+.tab[aria-pressed="true"] .n{color:white}
+.tab[aria-pressed="true"] i{background:white!important}
+button:focus-visible,.sitebar a:focus-visible{outline:3px solid #4285e8;outline-offset:3px}
+@media(max-width:600px){.sitebar{display:grid;grid-template-columns:1fr 1fr;text-align:center}.sitebar a{padding:8px 4px;font-size:14px}}
 </style>
 </head>
 <body>
+<nav class="sitebar" aria-label="网站导航"><a href="../index.html">微纳光学文献</a><a href="../explore.html">趋势与探索</a><a href="../news/" aria-current="page">新闻与机会</a><a href="../perm-portfolio/">投资组合</a></nav>
 <div class="wrap">
   <header>
     <div>
@@ -84,15 +93,10 @@ header .sub{margin:6px 0 0;color:var(--ink2);font-size:14px}
       <p class="sub" id="sub">正在读取资讯</p>
       <div class="status" id="status" role="status" aria-live="polite"></div>
     </div>
-    <nav class="nav">
-      <a href="../index.html">微纳光学文献</a>
-      <a href="../explore.html">趋势与探索</a>
-      <a href="../perm-portfolio/index.html">投资组合</a>
-      <a href="index.html" class="cur">新闻与机会</a>
-    </nav>
+    
   </header>
 
-  <div class="tabs" id="tabs" role="tablist"></div>
+  <div class="tabs" id="tabs" role="group" aria-label="新闻分类"></div>
   <input class="search" id="search" type="search" placeholder="搜索标题 / 来源 / 摘要…" aria-label="搜索资讯">
 
   <div class="list" id="list"></div>
@@ -150,11 +154,13 @@ function renderTabs(){
     .filter(t => t.id==='all' || t.id==='college' || (counts[t.id]||0)>0);
   document.getElementById('tabs').innerHTML = tabs.map(t => {
     const n = t.id==='college' ? (collegeItems?.length ?? '🔒') : t.id==='all' ? DATA.items.length : (counts[t.id]||0);
-    return `<button class="tab" role="tab" aria-pressed="${active===t.id}" data-cat="${t.id}">
+    return `<button class="tab" aria-pressed="${active===t.id}" data-cat="${t.id}">
       <i style="background:${t.color}"></i>${esc(t.name)}<span class="n">${n}</span></button>`;
   }).join('');
   document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => {
-    active = b.dataset.cat; render();
+    active = b.dataset.cat;
+    document.querySelectorAll('.tab').forEach(tab => tab.setAttribute('aria-pressed', String(tab === b)));
+    render();
   }));
 }
 
