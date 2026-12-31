@@ -8,10 +8,7 @@ function derive(salt) {
   return crypto.pbkdf2Sync(password, salt, 600000, 32, 'sha256');
 }
 const [oldSalt, oldIv, encrypted] = JSON.parse(fs.readFileSync(file,'utf8')).map(s => Buffer.from(s,'base64'));
-delete process.env.COLLEGE_PASSWORD;
-const fresh = JSON.parse(execFileSync('python3', ['scripts/fetch_college.py'], {encoding:'utf8',maxBuffer:8388608}));
-if (!fresh.length) throw Error('No portal notices received. Keeping the previous archive.');
-console.log('Portal notices received:', fresh.length);
+console.log('Archive SHA256:', crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'));
 function unlock(value) {
   const key = crypto.pbkdf2Sync(value, oldSalt, 600000, 32, 'sha256');
   const decipher = crypto.createDecipheriv('aes-256-gcm',key,oldIv);
@@ -19,13 +16,22 @@ function unlock(value) {
   return JSON.parse(Buffer.concat([decipher.update(encrypted.subarray(0,-16)),decipher.final()]).toString());
 }
 let previous;
-try {
-  previous = unlock(password);
-} catch (error) {
-  if (password === password.trim()) throw error;
-  previous = unlock(password.trim());
-  password = password.trim();
+const candidates = new Set([password, password.trim(), password.trim().normalize('NFKC')]);
+for (const candidate of candidates) {
+  try {
+    previous = unlock(candidate);
+    password = candidate;
+    break;
+  } catch (error) {
+    if (error.code !== 'ERR_OSSL_BAD_DECRYPT' && !error.message.includes('authenticate data')) throw error;
+  }
 }
+if (!previous) throw Error('COLLEGE_PASSWORD could not unlock the checked-out archive');
+console.log('Archive unlocked:', previous.length);
+delete process.env.COLLEGE_PASSWORD;
+const fresh = JSON.parse(execFileSync('python3', ['scripts/fetch_college.py'], {encoding:'utf8',maxBuffer:8388608}));
+if (!fresh.length) throw Error('No portal notices received. Keeping the previous archive.');
+console.log('Portal notices received:', fresh.length);
 const records = new Map(previous.map(item => [item.k,item]));
 for (const item of fresh) records.set(item.k,item);
 const items = [...records.values()].sort((a,b)=>b.ts-a.ts).slice(0,200);
