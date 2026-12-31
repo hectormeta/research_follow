@@ -2,8 +2,8 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const {execFileSync} = require('node:child_process');
 const file = 'news/college.json';
-let password = process.env.COLLEGE_PASSWORD;
-if (!password) throw Error('Missing COLLEGE_PASSWORD');
+let password = process.env.COLLEGE_ARCHIVE_KEY;
+if (!password) throw Error('Missing COLLEGE_ARCHIVE_KEY');
 function derive(salt) {
   return crypto.pbkdf2Sync(password, salt, 600000, 32, 'sha256');
 }
@@ -26,9 +26,9 @@ for (const candidate of candidates) {
     if (error.code !== 'ERR_OSSL_BAD_DECRYPT' && !error.message.includes('authenticate data')) throw error;
   }
 }
-if (!previous) throw Error('COLLEGE_PASSWORD could not unlock the checked-out archive');
+if (!previous) throw Error('COLLEGE_ARCHIVE_KEY could not unlock the checked-out archive');
 console.log('Archive unlocked:', previous.length);
-delete process.env.COLLEGE_PASSWORD;
+delete process.env.COLLEGE_ARCHIVE_KEY;
 const fresh = JSON.parse(execFileSync('python3', ['scripts/fetch_college.py'], {encoding:'utf8',maxBuffer:8388608}));
 if (!fresh.length) throw Error('No portal notices received. Keeping the previous archive.');
 console.log('Portal notices received:', fresh.length);

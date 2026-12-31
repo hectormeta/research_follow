@@ -48,14 +48,14 @@ jobs:
         env:
           PORTAL_USER: ${{ secrets.PORTAL_USER }}
           PORTAL_PASS: ${{ secrets.PORTAL_PASS }}
-          COLLEGE_PASSWORD: ${{ secrets.COLLEGE_PASSWORD }}
+          COLLEGE_ARCHIVE_KEY: ${{ secrets.COLLEGE_ARCHIVE_KEY }}
         run: |
-          if [[ -z "$PORTAL_USER" || -z "$PORTAL_PASS" || -z "$COLLEGE_PASSWORD" ]]; then
-            echo "::warning::Set PORTAL_USER, PORTAL_PASS and COLLEGE_PASSWORD to enable college updates"
+          if [[ -z "$PORTAL_USER" || -z "$PORTAL_PASS" || -z "$COLLEGE_ARCHIVE_KEY" ]]; then
+            echo "::warning::Set PORTAL_USER, PORTAL_PASS and COLLEGE_ARCHIVE_KEY to enable college updates"
             exit 0
           fi
           (
-            unset PORTAL_USER PORTAL_PASS COLLEGE_PASSWORD
+            unset PORTAL_USER PORTAL_PASS COLLEGE_ARCHIVE_KEY
             npm install --prefix "$RUNNER_TEMP/college" --ignore-scripts playwright@1.56.1
             "$RUNNER_TEMP/college/node_modules/.bin/playwright" install chromium
           )
