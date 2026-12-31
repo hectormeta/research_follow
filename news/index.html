@@ -82,6 +82,10 @@ header .sub{margin:6px 0 0;color:var(--ink2);font-size:14px}
 .tab[aria-pressed="true"] i{background:white!important}
 button:focus-visible,.sitebar a:focus-visible{outline:3px solid #4285e8;outline-offset:3px}
 @media(max-width:600px){.sitebar{display:grid;grid-template-columns:1fr 1fr;text-align:center}.sitebar a{padding:8px 4px;font-size:14px}}
+#lockCollege[hidden]{display:none}
+#collegeGate:not([hidden]){display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:20px 0}
+#collegeGate input{padding:10px;border:1px solid #9baec3;border-radius:8px;font:inherit;max-width:100%;box-sizing:border-box}
+#lockCollege{margin:8px 0 16px}
 </style>
 </head>
 <body>
@@ -99,13 +103,13 @@ button:focus-visible,.sitebar a:focus-visible{outline:3px solid #4285e8;outline-
   <div class="tabs" id="tabs" role="group" aria-label="新闻分类"></div>
   <input class="search" id="search" type="search" placeholder="搜索标题 / 来源 / 摘要…" aria-label="搜索资讯">
 
-  <div class="list" id="list"></div>
   <form id="collegeGate" hidden>
     <label>学院信息 <input type="password" required autocomplete="current-password" placeholder="请输入访问密码"></label>
     <button class="tab" type="submit">解锁</button>
     <span role="status"></span>
   </form>
-  <div id="archiveNote" hidden></div>
+  <div id="archiveNote" hidden></div><button type="button" class="tab" id="lockCollege" hidden>退出并清除此浏览器的访问权限</button>
+  <div class="list" id="list"></div>
   <div class="empty" id="empty" hidden>当前分类下近期暂无符合条件的条目。</div>
 
   <div class="foot">
@@ -116,7 +120,7 @@ button:focus-visible,.sitebar a:focus-visible{outline:3px solid #4285e8;outline-
 
 <script>
 const LS = 'news.radar.v1';
-let DATA = null, CATS = [], active = 'all', query = '';
+let DATA = null, CATS = [], active = 'college', query = '';
 const NOW = Date.now();
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -151,6 +155,7 @@ function renderTabs(){
   const counts = {};
   for (const it of DATA.items) counts[it.cat] = (counts[it.cat]||0)+1;
   const tabs = [{id:'all', name:'全部', color:'#1F3550'}, ...CATS]
+    .sort((a,b) => Number(b.id==='college') - Number(a.id==='college'))
     .filter(t => t.id==='all' || t.id==='college' || (counts[t.id]||0)>0);
   document.getElementById('tabs').innerHTML = tabs.map(t => {
     const n = t.id==='college' ? (collegeItems?.length ?? '🔒') : t.id==='all' ? DATA.items.length : (counts[t.id]||0);
@@ -166,32 +171,65 @@ function renderTabs(){
 
 const gate = document.getElementById('collegeGate');
 let collegeItems = null;
-gate.addEventListener('submit', async event => {
-  event.preventDefault();
-  const status = gate.querySelector('span');
-  const input = gate.querySelector('input');
-  status.textContent = '正在解锁…';
+const lockButton = document.getElementById('lockCollege');
+const statusText = gate.querySelector('span');
+const input = gate.querySelector('input');
+async function localKey(action, key) {
+  const db = await new Promise((resolve,reject) => {
+    const req = indexedDB.open('research-follow-college',1);
+    req.onupgradeneeded = () => req.result.createObjectStore('keys');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
   try {
+    return await new Promise((resolve,reject) => {
+      const tx = db.transaction('keys', action === 'get' ? 'readonly' : 'readwrite');
+      const store = tx.objectStore('keys');
+      const req = action === 'put' ? store.put(key,'portal') : store[action]('portal');
+      tx.oncomplete = () => resolve(req.result);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally { db.close(); }
+}
+async function unlock(base) {
     const response = await fetch('college.json', {cache:'no-cache'});
     if (!response.ok) throw new Error();
     const [salt, iv, ciphertext] = (await response.json()).map(value =>
       Uint8Array.from(atob(value), char => char.charCodeAt(0)));
-    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(input.value), 'PBKDF2', false, ['deriveKey']);
+
     const key = await crypto.subtle.deriveKey(
       {name:'PBKDF2', salt, iterations:600000, hash:'SHA-256'}, base,
       {name:'AES-GCM', length:256}, false, ['decrypt']);
     const bytes = await crypto.subtle.decrypt({name:'AES-GCM', iv}, key, ciphertext);
     collegeItems = JSON.parse(new TextDecoder().decode(bytes));
     input.value = '';
-    status.textContent = '';
+    statusText.textContent = '';
     renderTabs();
     render();
+}
+
+gate.addEventListener('submit', async event => {
+  event.preventDefault();
+  statusText.textContent = '正在解锁…';
+  try {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(input.value), 'PBKDF2', false, ['deriveKey']);
+    await unlock(base);
+    try { await localKey('put',base); }
+    catch { lockButton.textContent = '仅本次解锁 · 退出'; }
   } catch {
-    status.textContent = '解锁失败，请检查密码或刷新页面重试。';
+    statusText.textContent = '解锁失败，请检查密码或刷新页面重试。';
   }
+});
+lockButton.addEventListener('click', async () => {
+  collegeItems = null;
+  renderTabs();
+  render();
+  try { await localKey('delete'); }
+  catch { statusText.textContent = '请在浏览器设置中清除此站点数据。'; }
 });
 
 function render(){
+  lockButton.hidden = active !== 'college' || !collegeItems;
   gate.hidden = active !== 'college' || collegeItems !== null;
   const note = document.getElementById('archiveNote');
   note.hidden = active !== 'college' || !collegeItems;
@@ -278,6 +316,10 @@ async function init(){
   const errs = DATA.err || [];
   document.getElementById('status').innerHTML = errs.length
     ? `<span class="err">${errs.length} 个源暂时不可用，已保留上一版条目：${esc(errs.map(x=>x.name).join('、'))}</span>` : '';
+  try {
+    const saved = await localKey('get');
+    if (saved) await unlock(saved);
+  } catch { statusText.textContent = '请重新输入密码解锁。'; }
   renderTabs(); render();
   document.getElementById('search').addEventListener('input', e => { query = e.target.value; render(); });
   autoRefresh();
