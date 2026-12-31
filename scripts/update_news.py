@@ -225,6 +225,8 @@ def pass_filter(cat, text, src=''):
     blob = text + ' ' + (src or '')
     if excl and excl.search(blob):
         return False
+    if cat == 'sz_policy' and src == '深圳人社·通知公告':
+        return True
     if must and not must.search(text):
         return False
     return True
@@ -235,7 +237,7 @@ def get(url, timeout=30, tries=4):
         try:
             return subprocess.check_output([
                 'curl', '-q', '--fail', '--silent', '--show-error', '--location',
-                '--proto', '=https', '--compressed', '--max-time', str(timeout), url
+                '--proto', '=https', '--tls-max', '1.2', '--compressed', '--max-time', str(timeout), url
             ], encoding='utf-8', timeout=timeout + 2)
         except (OSError, subprocess.SubprocessError):
             pass
