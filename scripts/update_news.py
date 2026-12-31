@@ -231,6 +231,14 @@ def pass_filter(cat, text, src=''):
 
 
 def get(url, timeout=30, tries=4):
+    if urllib.parse.urlsplit(url).hostname == 'hrss.sz.gov.cn':
+        try:
+            return subprocess.check_output([
+                'curl', '-q', '--fail', '--silent', '--show-error', '--location',
+                '--proto', '=https', '--compressed', '--max-time', str(timeout), url
+            ], encoding='utf-8', timeout=timeout + 2)
+        except (OSError, subprocess.SubprocessError):
+            pass
     err = None
     headers = {**UA, 'Accept-Encoding': 'identity'}
     for i in range(tries):
