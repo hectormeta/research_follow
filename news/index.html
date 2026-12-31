@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>新闻与机会 | AI · AI4S · 科创 · 政策基金</title>
-<meta name="description" content="每日汇总 AI 动态、科创新闻与机会、AI4S 资讯、深圳创业政策、学术政策与基金机会。">
+<meta name="description" content="每日汇总 AI 动态、科创新闻与机会、AI4S 资讯、创业和科研项目、学术政策与基金机会。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2316202C'/%3E%3Crect x='7' y='9' width='3' height='15' fill='%236B3FD4'/%3E%3Crect x='12.5' y='6' width='3' height='18' fill='%2313926A'/%3E%3Crect x='18' y='11' width='3' height='13' fill='%23C08A00'/%3E%3Crect x='23.5' y='8' width='3' height='16' fill='%23D0402F'/%3E%3C/svg%3E">
 <style>
 :root{
@@ -120,7 +120,7 @@ button:focus-visible,.sitebar a:focus-visible{outline:3px solid #4285e8;outline-
 
   <div class="foot">
     <p>数据由脚本每日自动抓取生成，来源包括官方博客、RSS 与 Google News 聚合检索、arXiv 及政府官网公告；条目经关键词规则过滤，不代表编辑立场。政策与基金信息以官方原文为准。</p>
-    <p>分类：AI 信息 · 科创新闻/机会 · AI4S 资讯 · 深圳创业政策 · 学术政策与基金机会。</p>
+    <p>分类：AI 信息 · 科创新闻/机会 · AI4S 资讯 · 创业和科研项目 · 学术政策与基金机会。</p>
   </div>
 </div>
 
@@ -166,12 +166,17 @@ regions.querySelectorAll('button').forEach(button => button.addEventListener('cl
 }));
 function matchesRegion(it) {
   const text = [it.title, it.src, it.summary, it.url].join(' ');
-  const shenzhen = it.cat === 'sz_policy' || /深圳|深人社|深科创|shenzhen|\.sz\.gov\.cn/i.test(text);
+  const shenzhen = it.src === '深圳人社·通知公告' || /深圳|深人社|深科创|shenzhen|\.sz\.gov\.cn/i.test(text);
   return region === 'all' || shenzhen || (region === 'gd' && /广东|广州|珠海|佛山|东莞|中山|惠州|汕头|江门|肇庆|湛江|茂名|潮州|揭阳|清远|河源|汕尾|梅州|韶关|阳江|云浮|guangdong|\.gd\.gov\.cn/i.test(text));
+}
+function isProject(it) {
+  return it.cat === 'sz_policy' || (it.cat === 'academy' &&
+    /科研项目|科技计划|项目申报|项目指南|基金项目|自然科学基金|科研资助|创业扶持|创业补贴|research grant|call for proposals/i.test(it.title + ' ' + it.src));
 }
 function renderTabs(){
   const counts = {};
   for (const it of DATA.items) counts[it.cat] = (counts[it.cat]||0)+1;
+  counts.sz_policy = DATA.items.filter(isProject).length;
   const tabs = [{id:'all', name:'全部', color:'#1F3550'}, ...CATS]
     .sort((a,b) => Number(b.id==='college') - Number(a.id==='college'))
     .filter(t => t.id==='all' || t.id==='college' || (counts[t.id]||0)>0);
@@ -257,7 +262,7 @@ function render(){
   const q = query.trim().toLowerCase();
   const items = source.filter(it => {
     if (!regions.hidden && !matchesRegion(it)) return false;
-    if (active!=='all' && it.cat!==active) return false;
+    if (active === 'sz_policy' ? !isProject(it) : (active !== 'all' && it.cat !== active)) return false;
     if (q && !(it.title+' '+it.summary+' '+it.src).toLowerCase().includes(q)) return false;
     return true;
   });

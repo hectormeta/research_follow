@@ -1342,7 +1342,7 @@
    },
    {
     "id": "sz_policy",
-    "name": "深圳创业政策",
+    "name": "创业和科研项目",
     "color": "#C08A00"
    },
    {
@@ -1465,13 +1465,13 @@
    },
    {
     "id": "gn_sz",
-    "name": "Google News · 深圳创业政策",
+    "name": "Google News · 创业和科研项目",
     "cat": "sz_policy",
     "type": "gnews",
     "hl": "zh-CN",
     "gl": "CN",
     "ceid": "CN:zh-Hans",
-    "q": "\"深圳\" 创业 补贴 人才 政策 申报 扶持 博士后 高新",
+    "q": "(深圳 OR 广东) (创业补贴 OR 创业扶持 OR 科研项目申报 OR 科技计划项目 OR 科研资助 OR 自然科学基金申报)",
     "when": "30d"
    },
    {
@@ -1547,7 +1547,7 @@
     "exclude": ""
    },
    "sz_policy": {
-    "must": "深圳|Shenzhen",
+    "must": "深圳|Shenzhen|广东|Guangdong",
     "exclude": "写字楼|出租|租金|楼盘|招商|公寓|二手|租房|在租|租赁中心"
    },
    "academy": {
